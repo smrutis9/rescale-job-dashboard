@@ -1,0 +1,13 @@
+{
+  "name": "rescale-local-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node dashboard.mjs",
+    "report": "node evidence.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "playwright-core": "1.66.1"
+  }
+}

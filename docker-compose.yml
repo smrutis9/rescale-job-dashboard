@@ -1,0 +1,73 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: jobs
+      POSTGRES_USER: jobs
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-local-only}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "jobs", "-d", "jobs"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build: ./backend
+    environment:
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-local-only}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:3000:80"
+
+  mcp-server:
+    build: ./mcp-server
+    environment:
+      MCP_TOKEN: ${MCP_TOKEN:-}
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:8081:8081"
+
+  test-backend:
+    profiles: [test]
+    build: ./backend
+    environment:
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-local-only}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  mcp-test:
+    profiles: [test]
+    build:
+      context: ./mcp-server
+      target: test
+    environment:
+      BACKEND_URL: http://test-backend:8080
+    depends_on:
+      - test-backend
+
+  test:
+    profiles: [test]
+    build:
+      context: ./backend
+      target: test
+    environment:
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-local-only}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

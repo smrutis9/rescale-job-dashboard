@@ -1,0 +1,16 @@
+.DS_Store
+.idea/
+*.iml
+.env
+target/
+
+node_modules/
+dist/
+.mcp-token
+
+/.github/modernize/
+
+# Local submission archives and browser test output
+/*.zip
+playwright-report/
+test-results/
