@@ -537,6 +537,13 @@ to keep Chrome and host Node optional.
   archives, dependencies and generated output are ignored. Avoid packaging
   the entire working directory. Include only reviewed source files.
 
-## Submission notes
+## Time spent and AI use
 
-AI assistance was used for implementation, debugging and verification.
+I spent about three hours implementing the baseline and another hour testing it.
+I also spent time on the stretch goals and reading through the AI-generated
+code to understand how the components work together. That extra time is outside the
+four-hour baseline estimate.
+
+I used Codex to help implement, debug and verify the application. I asked it
+to check the API against the source code, run the tests and distinguish
+automated checks from evaluations that required an AI agent. Here is the link to the AI transcripts: https://docs.google.com/document/d/1Q4CyXSu4dTWlYXs9IS0ZmlywndFyeOjGgsEd0V5PCdQ/edit?usp=sharing
