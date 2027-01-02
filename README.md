@@ -512,7 +512,3 @@ to keep Chrome and host Node optional.
 ## Submission notes
 
 AI assistance was used for implementation, debugging and verification.
-The applicant still needs to supply actual time spent and accessible,
-redacted session transcript or recording links. Review links from a
-signed-out browser before submission. Do not publish credentials or local
-configuration.
