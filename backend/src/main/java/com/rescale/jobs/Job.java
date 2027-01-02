@@ -1,8 +1,7 @@
 package com.rescale.jobs;
 
 import jakarta.persistence.*;
-import java.time.Instant; // storing exact time regardless of location
-
+import java.time.Instant;
 
 @Entity
 @Table(name = "jobs")

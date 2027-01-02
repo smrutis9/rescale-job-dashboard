@@ -14,6 +14,11 @@ services:
       retries: 30
 
   backend:
+    healthcheck: &backend-health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/api/jobs?limit=1"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
     build: ./backend
     environment:
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-local-only}
@@ -24,6 +29,10 @@ services:
       - "127.0.0.1:8080:8080"
 
   frontend:
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/"]
+      interval: 3s
+      retries: 20
     build: ./frontend
     depends_on:
       - backend
@@ -31,15 +40,23 @@ services:
       - "127.0.0.1:3000:80"
 
   mcp-server:
+    healthcheck:
+      # A protected MCP listener should reject a request without credentials.
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/mcp | grep -qx 401"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
     build: ./mcp-server
     environment:
       MCP_TOKEN: ${MCP_TOKEN:-}
+      MCP_READ_TOKEN: ${MCP_READ_TOKEN:-}
     depends_on:
       - backend
     ports:
       - "127.0.0.1:8081:8081"
 
   test-backend:
+    healthcheck: *backend-health
     profiles: [test]
     build: ./backend
     environment:
@@ -56,7 +73,8 @@ services:
     environment:
       BACKEND_URL: http://test-backend:8080
     depends_on:
-      - test-backend
+      test-backend:
+        condition: service_healthy
 
   test:
     profiles: [test]

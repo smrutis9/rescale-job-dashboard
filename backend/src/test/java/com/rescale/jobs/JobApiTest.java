@@ -1,6 +1,10 @@
 package com.rescale.jobs;
 
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -176,5 +180,31 @@ class JobApiTest {
                 "createdFrom=2025-01-02T00:00:00Z&createdBefore=2025-01-01T00:00:00Z")) {
             mvc.perform(get("/api/jobs?" + query)).andExpect(status().isBadRequest());
         }
+    }
+
+    @Test
+    void concurrentRequestsCreateOneJobAndAllowOnlyOneTerminalUpdate() throws Exception {
+        var key = UUID.randomUUID();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> service.create("Parallel run", key));
+            var second = pool.submit(() -> service.create("Parallel run", key));
+            var one = first.get(10, TimeUnit.SECONDS);
+            var two = second.get(10, TimeUnit.SECONDS);
+            assertEquals(one.job(), two.job());
+            assertNotEquals(one.created(), two.created());
+
+            long id = one.job().id();
+            service.update(id, StatusType.RUNNING);
+            var completed = pool.submit(() -> changeStatus(id, "COMPLETED"));
+            var failed = pool.submit(() -> changeStatus(id, "FAILED"));
+            assertEquals(Set.of(200, 409), Set.of(completed.get(10, TimeUnit.SECONDS), failed.get(10, TimeUnit.SECONDS)));
+            assertEquals(3, service.history(id, 10).size());
+            assertEquals(service.get(id), service.create("Parallel run", key).job());
+        }
+    }
+
+    private int changeStatus(long id, String status) throws Exception {
+        return mvc.perform(patch("/api/jobs/" + id).contentType("application/json")
+                .content("{\"status\":\"" + status + "\"}")).andReturn().getResponse().getStatus();
     }
 }

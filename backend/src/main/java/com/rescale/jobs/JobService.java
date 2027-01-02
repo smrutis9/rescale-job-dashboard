@@ -3,6 +3,7 @@ package com.rescale.jobs;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,7 @@ public class JobService {
                             String search, Instant createdFrom, Instant createdBefore) {}
 
     public Page list(ListQuery query, int limit) {
+        // One extra row tells us whether there is another page without COUNT(*).
         var rows = jobs.list(query, limit + 1);
         if (rows.size() <= limit) return new Page(rows, null);
         var cursor = query.order().encode(rows.get(limit - 1), query.ascending());
@@ -49,15 +51,32 @@ public class JobService {
 
     @Transactional
     public JobView create(String name) {
+        return create(name, null).job();
+    }
+
+    public record Creation(JobView job, boolean created) {}
+
+    @Transactional
+    public Creation create(String name, UUID key) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
-        Job job = new Job(name, now);
-        jobs.insert(job);
+        var inserted = jobs.insert(name, now, key);
+        if (inserted.isEmpty()) {
+            // A concurrent insert has committed. Return its current state without another event.
+            var existing = jobs.findByKey(key).orElseThrow(JobService::missing);
+            if (!existing.name().equals(name)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Key already used for a different name");
+            }
+            return new Creation(existing, false);
+        }
+
+        Job job = inserted.get();
         statuses.save(new JobStatus(job, StatusType.PENDING, now));
-        return JobView.of(job, StatusType.PENDING);
+        return new Creation(new JobView(job.getId(), name, now, now, StatusType.PENDING), true);
     }
 
     @Transactional
     public JobView update(long id, StatusType next) {
+        // Serialize updates before checking the latest status.
         Job job = jobs.lock(id).orElseThrow(JobService::missing);
         JobStatus latest = statuses.findFirstByJobIdOrderByTimestampDescIdDesc(id);
         if (!latest.getStatusType().canTransitionTo(next)) {

@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
 class McpIntegrationTest {
     static final String TOKEN = UUID.randomUUID().toString();
+    static final String READ_TOKEN = UUID.randomUUID().toString();
     static final String URL = "http://localhost:8081";
     static final JsonMapper JSON = new JsonMapper();
     final RestClient backend = RestClient.create(System.getenv("BACKEND_URL") + "/api/jobs");
@@ -29,11 +30,16 @@ class McpIntegrationTest {
     @DynamicPropertySource
     static void token(DynamicPropertyRegistry registry) {
         registry.add("MCP_TOKEN", () -> TOKEN);
+        registry.add("MCP_READ_TOKEN", () -> READ_TOKEN);
     }
 
     private McpSyncClient connect() {
+        return connect(TOKEN);
+    }
+
+    private McpSyncClient connect(String token) {
         var transport = HttpClientStreamableHttpTransport.builder(URL)
-                .requestBuilder(HttpRequest.newBuilder().header("Authorization", "Bearer " + TOKEN))
+                .requestBuilder(HttpRequest.newBuilder().header("Authorization", "Bearer " + token))
                 .endpoint("/mcp").build();
         var client = McpClient.sync(transport).requestTimeout(Duration.ofSeconds(10)).build();
         client.initialize();
@@ -85,21 +91,8 @@ class McpIntegrationTest {
         }
     }
 
-    private void awaitBackend() throws Exception {
-        for (int i=0; i<60; i++) {
-            try {
-                backend.get().uri("?limit=1").retrieve().toBodilessEntity();
-                break;
-            } catch (org.springframework.web.client.ResourceAccessException e) {
-                if (i==59) throw e;
-                Thread.sleep(500);
-            }
-        }
-    }
-
     @Test
     void healthReportEvidence() throws Exception {
-        awaitBackend();
         try (var client = connect()) {
             var before = call(client, "get_job_summary", Map.of("hours", 6));
             // Only the test harness writes fixtures. The report uses MCP reads.
@@ -146,7 +139,6 @@ class McpIntegrationTest {
 
     @Test
     void lifecycleAndBounds() throws Exception {
-        awaitBackend();
         try (var first = connect(); var second = connect()) {
             var before = call(first,"get_job_summary",Map.of());
             assertEquals(24,before.get("hours").asInt());
@@ -185,6 +177,27 @@ class McpIntegrationTest {
             var last = call(first,"list_jobs",Map.of("search","bulk-","after",bulk.get("nextCursor").asLong()));
             assertEquals(5,last.get("items").size());
             assertTrue(last.get("nextCursor").isNull());
+        }
+    }
+
+    @Test
+    void readerCannotCreateAndWriterCanReplayOneRequest() throws Exception {
+        try (var reader = connect(READ_TOKEN); var writer = connect()) {
+            var args = Map.<String, Object>of("name", "Retry probe", "requestId", UUID.randomUUID().toString());
+            var summary = call(reader, "get_job_summary", Map.of());
+            var start = java.time.Instant.parse(summary.get("windowStart").asString());
+            var end = java.time.Instant.parse(summary.get("windowEnd").asString());
+            assertEquals(Duration.ofHours(24), Duration.between(start, end));
+
+            var denied = reader.callTool(new CallToolRequest("create_job", args));
+            assertTrue(denied.isError());
+            assertEquals(summary.get("total"), call(reader, "get_job_summary", Map.of()).get("total"));
+            var job = call(writer, "create_job", args);
+            assertEquals(job, call(writer, "create_job", args));
+            assertEquals(summary.get("total").asLong() + 1, call(reader, "get_job_summary", Map.of()).get("total").asLong());
+            assertEquals(1, call(reader, "get_job_history", Map.of("jobId", job.get("id").asLong())).size());
+            assertTrue(writer.callTool(new CallToolRequest("create_job",
+                    Map.of("name", "Different", "requestId", args.get("requestId")))).isError());
         }
     }
 }

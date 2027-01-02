@@ -3,6 +3,7 @@ package com.rescale.jobs;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -77,14 +78,17 @@ public class JobController {
     }
 
     @PostMapping({"", "/"})
-    public ResponseEntity<JobView> create(@RequestBody CreateJob request) {
+    public ResponseEntity<JobView> create(@RequestBody CreateJob request,
+            @RequestHeader(value = "Idempotency-Key", required = false) UUID key) {
         JsonNode value = request.name();
         if (value == null || !value.isString()) throw invalid("name must be a string");
         String name = value.stringValue().strip();
         if (name.isBlank() || name.length() > 255 || name.contains("\0")) {
             throw invalid("Provide a nonblank name of at most 255 characters");
         }
-        JobView job = service.create(name);
+        var result = service.create(name, key);
+        JobView job = result.job();
+        if (!result.created()) return ResponseEntity.ok(job);
         return ResponseEntity.created(URI.create("/api/jobs/" + job.id())).body(job);
     }
 

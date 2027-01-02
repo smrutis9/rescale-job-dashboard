@@ -14,13 +14,20 @@ try {
   await page.goto("/");
   await click("Create job");
   await page.locator("dialog input").fill(name);
-  const response = page.waitForResponse(
-    (r) => r.request().method() === "POST" && r.url().endsWith("/api/jobs"),
+  // Let the server commit, then simulate a lost response before the browser sees it.
+  let job;
+  await page.route(
+    "**/api/jobs",
+    async (route) => {
+      const committed = await route.fetch();
+      assert.equal(committed.status(), 201);
+      job = await committed.json();
+      await route.abort("timedout");
+    },
+    { times: 1 },
   );
   await click("Create job");
-  const created = await response;
-  assert.equal(created.status(), 201);
-  const job = await created.json();
+  await page.locator("dialog [role=alert]").waitFor();
   const id = job.id;
   assert(Number.isSafeInteger(id) && id > 0);
   assert.equal(job.name, name);
@@ -28,6 +35,13 @@ try {
   const path = "/api/jobs/" + id;
   let deleted = false;
   try {
+    const retry = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/api/jobs"),
+    );
+    await click("Create job");
+    const replay = await retry;
+    assert.equal(replay.status(), 200);
+    assert.deepEqual(await replay.json(), job);
     await page.getByText(name, { exact: true }).waitFor();
     assert.deepEqual(await (await page.request.get(path)).json(), job);
     const stored = execFileSync(
@@ -76,7 +90,7 @@ try {
     assert.equal((await page.request.get(path)).status(), 404);
     deleted = true;
     console.log(
-      "Verified UI, REST, PostgreSQL, MCP details and history, and deletion for job",
+      "Verified lost-response retry, UI, REST, PostgreSQL, MCP details and history, and deletion for job",
       id,
     );
   } finally {

@@ -3,33 +3,18 @@ import { createRoot } from "react-dom/client";
 import {
   Plus,
   Search,
-  RefreshCw,
   History,
   Trash2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Layers,
-  ListFilter,
-  ArrowDownUp,
   Box,
 } from "lucide-react";
-import {
-  api,
-  states,
-  type Page,
-  type Filters,
-  type Cursor,
-  type Job,
-} from "./api";
-import {
-  Badge,
-  DateTime,
-  Dialog,
-  label,
-  transitions,
-  type Action,
-} from "./Dialog";
+import { api, type Page, type Filters, type Cursor, type Job } from "./api";
+import { Dialog, type Action } from "./Dialog";
+import { Badge, DateTime, label, transitions } from "./JobDisplay";
+import { JobFilters, hasFilters } from "./JobFilters";
 import "./style.css";
 
 function JobRow({ job, open }: { job: Job; open: (a: Action) => void }) {
@@ -114,6 +99,7 @@ function App() {
     return () => clearTimeout(timer);
   }, [query, filters.search]);
   useEffect(() => {
+    // Cancel stale reads when the user changes filters or pages.
     const controller = new AbortController();
     const { signal } = controller;
     setError("");
@@ -139,8 +125,11 @@ function App() {
     if (first) setCursors([]);
     setVersion((n) => n + 1);
   }
-  const filtered =
-    filters.search || filters.status || filters.from || filters.through;
+  function clearFilters() {
+    setQuery("");
+    filter({ search: "", status: "", from: "", through: "" });
+  }
+  const filtered = hasFilters(filters);
   const create = () => setAction({ kind: "Create job" });
   return (
     <>
@@ -165,101 +154,14 @@ function App() {
           </button>
         </div>
         <section aria-label="Jobs">
-          <div className="toolbar">
-            <label className="search">
-              <Search />
-              <input
-                type="search"
-                aria-label="Search jobs by name"
-                placeholder="Search jobs by name…"
-                maxLength={255}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-            <label>
-              <ListFilter />
-              <select
-                aria-label="Filter by status"
-                value={filters.status}
-                onChange={(e) =>
-                  filter({ status: e.target.value as Filters["status"] })
-                }
-              >
-                <option value="">All statuses</option>
-                {states.map((s) => (
-                  <option key={s} value={s}>
-                    {label(s)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <ArrowDownUp />
-              <select
-                aria-label="Sort jobs"
-                value={filters.sortBy + ":" + filters.sort}
-                onChange={(e) => {
-                  const [sortBy, sort] = e.target.value.split(":");
-                  filter({
-                    sortBy: sortBy as Filters["sortBy"],
-                    sort: sort as Filters["sort"],
-                  });
-                }}
-              >
-                <option value="id:desc">ID descending</option>
-                <option value="id:asc">ID ascending</option>
-                <option value="name:asc">Name A–Z</option>
-                <option value="name:desc">Name Z–A</option>
-                <option value="createdAt:desc">Created newest first</option>
-                <option value="createdAt:asc">Created oldest first</option>
-                <option value="status:asc">Status A–Z</option>
-                <option value="status:desc">Status Z–A</option>
-              </select>
-            </label>
-            <button
-              title="Refresh jobs"
-              aria-label="Refresh jobs"
-              onClick={() => refresh()}
-            >
-              <RefreshCw />
-            </button>
-          </div>
-          <div className="dates">
-            <label>
-              Created from
-              <input
-                type="date"
-                max={filters.through || "9999-12-31"}
-                value={filters.from}
-                onChange={(e) => filter({ from: e.target.value })}
-              />
-            </label>
-            <label>
-              Through
-              <input
-                type="date"
-                min={filters.from}
-                max="9999-12-31"
-                value={filters.through}
-                onChange={(e) => filter({ through: e.target.value })}
-              />
-            </label>
-            {filtered && (
-              <button
-                onClick={() => {
-                  setQuery("");
-                  filter({
-                    ...defaults,
-                    sort: filters.sort,
-                    sortBy: filters.sortBy,
-                  });
-                }}
-              >
-                Reset filters
-              </button>
-            )}
-          </div>
+          <JobFilters
+            filters={filters}
+            filter={filter}
+            query={query}
+            setQuery={setQuery}
+            clear={clearFilters}
+            refresh={() => refresh()}
+          />
           {notice && (
             <div role="status" className="notice">
               {notice}
@@ -301,14 +203,7 @@ function App() {
                 <div className="art">{filtered ? <Search /> : <Box />}</div>
                 <h2>{filtered ? "No matching jobs" : "No jobs yet"}</h2>
                 {filtered ? (
-                  <button
-                    onClick={() => {
-                      setQuery("");
-                      filter(defaults);
-                    }}
-                  >
-                    Clear filters
-                  </button>
+                  <button onClick={clearFilters}>Clear filters</button>
                 ) : (
                   <p>Create your first job to track its progress here.</p>
                 )}

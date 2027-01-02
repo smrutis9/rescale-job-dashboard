@@ -1,38 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { X, Clock3, CircleCheck, CircleX, LoaderCircle } from "lucide-react";
+import { X } from "lucide-react";
 import { api, ApiError, type Job, type Status, type Event } from "./api";
 
-export const transitions: Record<Status, Status[]> = {
-  PENDING: ["RUNNING", "FAILED"],
-  RUNNING: ["COMPLETED", "FAILED"],
-  FAILED: [],
-  COMPLETED: [],
-};
-export const label = (s: Status) => s[0] + s.slice(1).toLowerCase();
-export function Badge({ status }: { status: Status }) {
-  const Icon = {
-    PENDING: Clock3,
-    RUNNING: LoaderCircle,
-    COMPLETED: CircleCheck,
-    FAILED: CircleX,
-  }[status];
-  return (
-    <span className={"badge " + status}>
-      <Icon size={14} />
-      {label(status)}
-    </span>
-  );
-}
-export function DateTime({ value }: { value: string }) {
-  return (
-    <time title={value} dateTime={value}>
-      {new Date(value).toLocaleString("en-US", {
-        dateStyle: "medium",
-        timeStyle: "medium",
-      })}
-    </time>
-  );
-}
+import { Badge, DateTime, label, transitions } from "./JobDisplay";
 
 function History({ id }: { id: number }) {
   const [events, setEvents] = useState<Event[]>();
@@ -72,6 +42,8 @@ interface Props {
 export function Dialog({ action, close, refresh }: Props) {
   const { kind, job } = action;
   const ref = useRef<HTMLDialogElement>(null);
+  // Retrying a submission in this dialog must not create a second job.
+  const [requestId] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [name, setName] = useState("");
@@ -90,7 +62,7 @@ export function Dialog({ action, close, refresh }: Props) {
       switch (kind) {
         case "Create job":
           if (!name.trim()) throw new Error("Enter a job name.");
-          const created = await api.create(name.trim());
+          const created = await api.create(name.trim(), requestId);
           refresh("Job #" + created.id + " created.", true);
           break;
         case "Delete job":
@@ -105,7 +77,7 @@ export function Dialog({ action, close, refresh }: Props) {
       }
       close();
     } catch (e) {
-      if (e instanceof ApiError && [404, 409].includes(e.code)) {
+      if (job && e instanceof ApiError && [404, 409].includes(e.code)) {
         refresh(
           e.code === 409
             ? "Status conflict. " + e.message + ". Review the refreshed list."

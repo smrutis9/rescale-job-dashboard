@@ -35,17 +35,26 @@ export class ApiError extends Error {
   }
 }
 
+interface RequestOptions {
+  method?: "POST" | "PATCH" | "DELETE";
+  body?: object;
+  requestId?: string;
+  signal?: AbortSignal;
+}
+
 async function request<T>(
   path: string,
-  method = "GET",
-  body?: unknown,
-  signal?: AbortSignal,
+  options: RequestOptions = {},
 ): Promise<T> {
+  const headers = new Headers();
+  if (options.body) headers.set("Content-Type", "application/json");
+  if (options.requestId) headers.set("Idempotency-Key", options.requestId);
+
   const response = await fetch("/api/jobs" + path, {
-    method,
-    signal,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: JSON.stringify(body),
+    method: options.method ?? "GET",
+    signal: options.signal,
+    headers,
+    body: JSON.stringify(options.body),
   }).catch(() => {
     throw new Error(
       "Unable to reach the dashboard. Check your connection and retry.",
@@ -81,12 +90,13 @@ export const api = {
     if (filters.search) params.set("search", filters.search);
     if (filters.status) params.set("status", filters.status);
     if (after) params.set("after", String(after));
-    return request<Page>("?" + params, "GET", undefined, signal);
+    return request<Page>("?" + params, { signal });
   },
-  create: (name: string) => request<Job>("", "POST", { name }),
+  create: (name: string, requestId: string) =>
+    request<Job>("", { method: "POST", body: { name }, requestId }),
   update: (id: number, status: Status) =>
-    request<Job>("/" + id, "PATCH", { status }),
-  remove: (id: number) => request<void>("/" + id, "DELETE"),
+    request<Job>("/" + id, { method: "PATCH", body: { status } }),
+  remove: (id: number) => request<void>("/" + id, { method: "DELETE" }),
   history: (id: number, signal: AbortSignal) =>
-    request<Event[]>("/" + id + "/history?limit=25", "GET", undefined, signal),
+    request<Event[]>("/" + id + "/history?limit=25", { signal }),
 };

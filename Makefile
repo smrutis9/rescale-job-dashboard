@@ -11,14 +11,11 @@ up:
 	  fi; \
 	  read -r MCP_TOKEN < .mcp-token; export MCP_TOKEN; \
 	fi; \
-	docker compose up -d --build backend frontend mcp-server
+	docker compose up -d --wait --build backend frontend mcp-server
 
 PSQL = docker compose exec -T db psql -X -U jobs -v ON_ERROR_STOP=1
 
 seed:
-	@docker compose exec -T db sh -ec 'for i in $$(seq 1 60); do \
-	    psql -U jobs -c "SELECT sample_key FROM jobs LIMIT 0" >/dev/null 2>&1 && exit 0; \
-	    sleep 1; done; echo "Migration missing. Check make up and backend logs."; exit 1'
 	$(PSQL) < scripts/seed.sql
 
 reset-samples:
