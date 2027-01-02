@@ -14,7 +14,14 @@ import {
   ArrowDownUp,
   Box,
 } from "lucide-react";
-import { api, states, type Page, type Filters, type Job } from "./api";
+import {
+  api,
+  states,
+  type Page,
+  type Filters,
+  type Cursor,
+  type Job,
+} from "./api";
 import {
   Badge,
   DateTime,
@@ -79,11 +86,18 @@ function JobRow({ job, open }: { job: Job; open: (a: Action) => void }) {
   );
 }
 
-const defaults: Filters = { search: "", status: "", sort: "desc" };
+const defaults: Filters = {
+  search: "",
+  status: "",
+  sort: "desc",
+  sortBy: "id",
+  from: "",
+  through: "",
+};
 function App() {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState(defaults);
-  const [cursors, setCursors] = useState<number[]>([]);
+  const [cursors, setCursors] = useState<Cursor[]>([]);
   const [page, setPage] = useState<Page>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -104,6 +118,10 @@ function App() {
     const { signal } = controller;
     setError("");
     setPage(undefined);
+    if (filters.through && filters.from > filters.through) {
+      setError("Choose an end date on or after the start date.");
+      return;
+    }
     api
       .list(filters, cursors.at(-1), signal)
       .then((data) => {
@@ -121,7 +139,8 @@ function App() {
     if (first) setCursors([]);
     setVersion((n) => n + 1);
   }
-  const filtered = filters.search || filters.status;
+  const filtered =
+    filters.search || filters.status || filters.from || filters.through;
   const create = () => setAction({ kind: "Create job" });
   return (
     <>
@@ -178,14 +197,24 @@ function App() {
             <label>
               <ArrowDownUp />
               <select
-                aria-label="Sort by job ID"
-                value={filters.sort}
-                onChange={(e) =>
-                  filter({ sort: e.target.value as Filters["sort"] })
-                }
+                aria-label="Sort jobs"
+                value={filters.sortBy + ":" + filters.sort}
+                onChange={(e) => {
+                  const [sortBy, sort] = e.target.value.split(":");
+                  filter({
+                    sortBy: sortBy as Filters["sortBy"],
+                    sort: sort as Filters["sort"],
+                  });
+                }}
               >
-                <option value="desc">ID descending</option>
-                <option value="asc">ID ascending</option>
+                <option value="id:desc">ID descending</option>
+                <option value="id:asc">ID ascending</option>
+                <option value="name:asc">Name A–Z</option>
+                <option value="name:desc">Name Z–A</option>
+                <option value="createdAt:desc">Created newest first</option>
+                <option value="createdAt:asc">Created oldest first</option>
+                <option value="status:asc">Status A–Z</option>
+                <option value="status:desc">Status Z–A</option>
               </select>
             </label>
             <button
@@ -195,6 +224,41 @@ function App() {
             >
               <RefreshCw />
             </button>
+          </div>
+          <div className="dates">
+            <label>
+              Created from
+              <input
+                type="date"
+                max={filters.through || "9999-12-31"}
+                value={filters.from}
+                onChange={(e) => filter({ from: e.target.value })}
+              />
+            </label>
+            <label>
+              Through
+              <input
+                type="date"
+                min={filters.from}
+                max="9999-12-31"
+                value={filters.through}
+                onChange={(e) => filter({ through: e.target.value })}
+              />
+            </label>
+            {filtered && (
+              <button
+                onClick={() => {
+                  setQuery("");
+                  filter({
+                    ...defaults,
+                    sort: filters.sort,
+                    sortBy: filters.sortBy,
+                  });
+                }}
+              >
+                Reset filters
+              </button>
+            )}
           </div>
           {notice && (
             <div role="status" className="notice">

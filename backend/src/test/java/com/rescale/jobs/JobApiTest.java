@@ -1,5 +1,7 @@
 package com.rescale.jobs;
 
+import java.util.List;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -108,5 +110,71 @@ class JobApiTest {
         assertEquals(before.failedTransitions() + 1, service.summary(3).failedTransitions());
         mvc.perform(get("/api/jobs/summary?hours=0")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/jobs/summary?hours=169")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void compositePagesOrderTiesInBothDirectionsAndRespectDateBounds() throws Exception {
+        long a = service.create("SortProbe Zebra").id();
+        long b = service.create("SortProbe Alpha:β").id();
+        long c = service.create("sortprobe alpha:β").id();
+        service.update(a, StatusType.RUNNING);
+        service.update(b, StatusType.FAILED);
+        service.update(c, StatusType.RUNNING);
+        long excluded = service.create("SortProbe Midnight").id();
+        jdbc.update("UPDATE jobs SET created_at = '2025-01-01T00:00:00Z' WHERE id in (?, ?)", a, c);
+        jdbc.update("UPDATE jobs SET created_at = '2025-01-01T23:59:59.999999Z' WHERE id = ?", b);
+        jdbc.update("UPDATE jobs SET created_at = '2025-01-02T00:00:00Z' WHERE id = ?", excluded);
+
+        assertPages("createdAt", List.of(a, c, b));
+        assertPages("name", List.of(b, c, a));
+        assertPages("status", List.of(b, a, c));
+    }
+
+    private void assertPages(String field, List<Long> expected) throws Exception {
+        var mapper = new JsonMapper();
+        for (String direction : List.of("asc", "desc")) {
+            String cursor = null;
+            for (long id : direction.equals("asc") ? expected : expected.reversed()) {
+                var request = get("/api/jobs").param("limit", "1").param("search", "sortprobe")
+                        .param("sortBy", field).param("sort", direction)
+                        .param("createdFrom", "2025-01-01T00:00:00Z")
+                        .param("createdBefore", "2025-01-02T00:00:00Z");
+                if (cursor != null) request.param("after", cursor);
+                var result = mvc.perform(request).andExpect(status().isOk()).andReturn();
+                var page = mapper.readTree(result.getResponse().getContentAsByteArray());
+                assertEquals(id, page.get("items").get(0).get("id").asLong(), field + direction);
+                cursor = page.get("nextCursor").isNull() ? null : page.get("nextCursor").asString();
+            }
+            assertNull(cursor);
+        }
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void nameCursorSurvivesDeletionAndRejectsAnotherOrder() throws Exception {
+        var first = service.create("Cursor test A");
+        var second = service.create("Cursor test B");
+        var result = mvc.perform(get("/api/jobs").param("search", "Cursor test")
+                        .param("limit", "1").param("sortBy", "name").param("sort", "asc"))
+                .andExpect(status().isOk()).andReturn();
+        String cursor = new JsonMapper().readTree(result.getResponse().getContentAsByteArray())
+                .get("nextCursor").asString();
+        service.delete(first.id());
+        mvc.perform(get("/api/jobs").param("search", "Cursor test").param("after", cursor)
+                        .param("sortBy", "name").param("sort", "asc"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(second.id()));
+        mvc.perform(get("/api/jobs").param("sortBy", "name").param("sort", "desc").param("after", cursor))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/jobs").param("sortBy", "status").param("sort", "asc").param("after", cursor))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rejectsInvalidOrdersCursorsAndDateRanges() throws Exception {
+        for (String query : List.of("sortBy=invalid", "sortBy=name&after=123", "createdFrom=oops",
+                "createdFrom=2025-01-02T00:00:00Z&createdBefore=2025-01-01T00:00:00Z")) {
+            mvc.perform(get("/api/jobs?" + query)).andExpect(status().isBadRequest());
+        }
     }
 }

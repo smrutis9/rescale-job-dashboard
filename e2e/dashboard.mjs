@@ -63,6 +63,13 @@ try {
         ["RUNNING", "PENDING"],
       );
     });
+    await click("History for job " + id);
+    await page.locator("dialog li").nth(1).waitFor();
+    assert.deepEqual(await page.locator("dialog li .badge").allTextContents(), [
+      "Pending",
+      "Running",
+    ]);
+    await page.keyboard.press("Escape");
     await click("Delete job " + id);
     await click("Delete job");
     await page.getByText("Job deleted.").waitFor();

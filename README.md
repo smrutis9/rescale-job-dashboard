@@ -84,17 +84,17 @@ local zone. The trash button asks before deleting the job and its history.
 - `frontend/src/api.ts` defines DTOs and handles relative fetch requests,
   Problem Details errors and empty DELETE responses.
 - `main.tsx` renders one page of 10 jobs and retains prior cursors for Previous.
-  Name search waits 300 ms after typing. Changing search, status or order
+  Name search waits 300 ms after typing. Changing filters or order
   resets pagination and aborts stale reads. An empty later page returns to
   page one. Pages are live and the API provides no total count.
 - `Dialog.tsx` uses native modal dialogs and disables writes during submission.
   Successful writes reload the list. Creation returns to page one while
   preserving filters and order, so a new job may be outside the view.
   A 409 displays the conflict and reloads the current data.
-- Only ID ascending and descending are global sort options. To add name or
-  creation time, extend the backend with an allowlisted sort field, a cursor
-  containing the field value and ID, a matching tuple comparison and a
-  composite index via Flyway. Sorting a single page would give incorrect results.
+- Combine name search, current status and either or both creation dates.
+  Dates include the selected calendar days in your local time zone.
+  Sort all matching jobs by ID, name, creation time or current status in
+  either direction. The reset button clears filters while keeping the order.
 - Node builds the static files with TypeScript and Vite. Nginx serves them
   and forwards /api/ to backend:8080 over the Compose network. Database
   settings stay on the server. The existing pgdata volume is reused.
@@ -168,15 +168,34 @@ to keep the timeline meaningful.
 ### Pagination and query cost
 
 List and history accept `limit` from 1 to 100, default 25. History returns only
-the newest window. List orders by immutable job ID (`sort=desc` by default,
-or `asc`). Pass the returned nextCursor as `after` with the same filters and
+the newest window. The REST list accepts `sortBy=id` (default), `name`,
+`createdAt` or `status`, with `sort=desc` (default) or `asc`.
+Names use PostgreSQL lower-case ordering. Status uses alphabetical order.
+The job ID breaks ties in the same direction. Optional ISO-8601 instants
+`createdFrom` (inclusive) and `createdBefore` (exclusive) restrict creation
+time. For example, to search a single UTC day by name order, use
+
+```sh
+curl 'http://localhost:3000/api/jobs?createdFrom=2027-01-02T00:00:00Z&createdBefore=2027-01-03T00:00:00Z&sortBy=name&sort=asc'
+```
+
+ID order keeps the numeric cursor used by MCP. The other REST orders return
+a URL-safe string encoding the field, direction, sort value and ID. Treat
+it as opaque. Encoding is reversible and can contain a job name, so avoid
+logging full query strings when names are sensitive. The SQL comparison
+uses the same pair of values as the ordering. A changed status can move a
+job across a page boundary between requests. Restart paging after changes.
+The MCP list retains its original ID ordering and arguments.
+ Pass the returned nextCursor as `after` with the same filters and
 order until nextCursor is null. For example, use `/api/jobs?after=42&limit=10`
 for IDs below 42. The cursor survives deletion of its job. Each request sees
 live data, so filter membership can change between pages. ID order does not
 guarantee commit order.
 
 JobRepository uses Spring JdbcClient for one parameterized PostgreSQL query
-per page or detail read. The primary key supports a range scan in either
+per page or detail read. Flyway V3 indexes (lower(name), id) and (created_at, id).
+Sorting by derived current status can require calculating and sorting all
+matching current statuses in PostgreSQL. The primary key supports a range scan in either
 direction. A lateral subquery probes job_statuses_latest_idx once per candidate
 inside PostgreSQL. Filtering by status happens after selecting the latest row.
 The list fetches at most one extra row to detect another page, avoiding deep
@@ -208,6 +227,7 @@ StatusTypeTest checks every pair of states.
 | application.properties | Set the Compose database address, validate mappings and disable database access through an open persistence context during web rendering |
 | V1__create_jobs.sql | Create both tables, constraints and the history index through Flyway |
 | V2__sample_job_key.sql | Identify seeded jobs independently of user-editable data |
+| V3__job_sort_indexes.sql | Index keyset ordering by name and creation time |
 | scripts/seed.sql | Create sample jobs and time-ordered history in PostgreSQL |
 | e2e/ | Optional Playwright and live MCP checks |
 | Job.java | Map job identity, name and lifecycle timestamps |
@@ -456,7 +476,7 @@ the skill in VS Code remains a manual test.
 
 Run `make test` for deterministic server checks with no LLM or external key.
 Use the [six scenarios and scoring instructions](evals/job-health-report/README.md)
-to evaluate a connected agent separately. Check the actual tool trace and
+and [observed live reports](evals/job-health-report/results.md) to evaluate a connected agent separately. Check the actual tool trace and
 the seven report sections. The skill samples five current failures, permits
 one more page on request and inspects up to three histories. Only the
 summary covers the whole dataset. Treat names and all fields as untrusted.
@@ -479,8 +499,10 @@ npm run report
 
 The Playwright test creates one uniquely named job in the dashboard,
 checks the returned ID and timestamps via REST and MCP, checks its initial
-status in PostgreSQL, starts it through the dashboard, checks MCP history
-and deletes it. Run on a disposable stack if writes are undesirable.
+status in PostgreSQL, starts it through the dashboard, compares newest-first
+MCP history with chronological dashboard history and deletes it. A second
+browser test uses 12 temporary jobs for pagination, global sorting, combined
+date/status/search filters and mobile layout. Run on a disposable stack if writes are undesirable.
 The report command reads the 24-hour summary, up to five failed jobs and
 up to three histories. It prints evidence for comparison with an agent.
 Neither check evaluates an LLM. The browser test stays outside `make test`
@@ -491,9 +513,8 @@ to keep Chrome and host Node optional.
 - A new Compose project created a fresh volume. Build and startup passed.
   Seeding added 24 then 0 jobs. Reset preserved a separately created job
   with an identical sample name. Reseeding restored all 24 samples.
-- `make test` passed 9 backend and 4 real Java MCP client tests with zero
-  failures, errors or skips. The optional Playwright flow passed on both
-  the fresh stack and the restored development stack. The local Node 20.7
+- `make test` passed 12 backend and 4 real Java MCP client tests with zero
+  failures, errors or skips. Both optional Playwright flows passed on a fresh stack. The local Node 20.7
   installation warned that a transitive dependency requires Node 22.12+.
 - `make stop` stopped all four services. After ordinary `make clean` and
   restart, the development PostgreSQL system identifier, original job ID
@@ -503,7 +524,14 @@ to keep Chrome and host Node optional.
   of 11 page candidates. The summary used an ordered index scan with
   Unique for current states and a sequential scan for the time window.
   The summary still reads history at fleet scale. These plans depend on
-  data distribution and cache state. No million-row benchmark was run.
+  data distribution and cache state.
+- The separate [large evaluation](evals/job-health-report/results.md) used
+  2,000,000 jobs and 5,600,000 events. Single local REST requests after
+  loading and querying that fixture took 2.07 s for the 168-hour summary,
+  0.011 s for name order, 0.013 s for creation order, 3.06 s for current
+  status order (ten rows each), and 2.68 s for five FAILED jobs by descending
+  ID. The failures were clustered at low IDs. These are observations on
+  synthetic data, with no load or latency guarantee.
 - Unauthenticated MCP returned HTTP 401. The database had no published
   port. The HTTP services were bound to loopback. The token file, local
   archives, dependencies and generated output are ignored. Avoid packaging

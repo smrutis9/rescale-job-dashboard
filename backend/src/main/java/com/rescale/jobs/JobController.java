@@ -1,6 +1,7 @@
 package com.rescale.jobs;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -39,16 +40,30 @@ public class JobController {
     }
 
     @GetMapping({"", "/"})
-    public JobService.Page list(@RequestParam(required = false) Long after,
+    public JobService.Page list(@RequestParam(required = false) String after,
+            @RequestParam(defaultValue = "id") String sortBy,
+            @RequestParam(required = false) Instant createdFrom,
+            @RequestParam(required = false) Instant createdBefore,
             @RequestParam(defaultValue = "25") int limit,
             @RequestParam(defaultValue = "desc") String sort,
             @RequestParam(defaultValue = "") String search,
             @RequestParam(required = false) String status) {
-        if (after != null && after <= 0) throw invalid("after must be positive");
+        JobOrder order = switch (sortBy) {
+            case "id" -> JobOrder.ID;
+            case "name" -> JobOrder.NAME;
+            case "createdAt" -> JobOrder.CREATED;
+            case "status" -> JobOrder.STATUS;
+            default -> throw invalid("Unknown sort field");
+        };
+        if (createdFrom != null && createdBefore != null && !createdFrom.isBefore(createdBefore)) {
+            throw invalid("Creation date range is reversed or empty");
+        }
         if (!sort.equals("asc") && !sort.equals("desc")) throw invalid("sort must be asc or desc");
         if (search.length() > 255 || search.contains("\0")) throw invalid("Invalid search");
-        return service.list(after, sort.equals("asc"), status == null ? null : parseStatus(status),
-                search, bounded(limit));
+        boolean ascending = sort.equals("asc");
+        var query = new JobService.ListQuery(order, ascending, order.decode(after, ascending),
+                status == null ? null : parseStatus(status), search, createdFrom, createdBefore);
+        return service.list(query, bounded(limit));
     }
 
     @GetMapping({"/{id}", "/{id}/"})

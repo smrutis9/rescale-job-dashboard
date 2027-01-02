@@ -20,13 +20,17 @@ public class JobService {
         this.statuses = statuses;
     }
 
-    public record Page(List<JobView> items, Long nextCursor) {}
+    public record Page(List<JobView> items, Object nextCursor) {}
     public record Event(long id, StatusType status, Instant timestamp) {}
 
-    public Page list(Long after, boolean ascending, StatusType status, String search, int limit) {
-        var rows = jobs.list(after, ascending, status, search, limit + 1);
+    public record ListQuery(JobOrder order, boolean ascending, JobOrder.Cursor after, StatusType status,
+                            String search, Instant createdFrom, Instant createdBefore) {}
+
+    public Page list(ListQuery query, int limit) {
+        var rows = jobs.list(query, limit + 1);
         if (rows.size() <= limit) return new Page(rows, null);
-        return new Page(rows.subList(0, limit), rows.get(limit - 1).id());
+        var cursor = query.order().encode(rows.get(limit - 1), query.ascending());
+        return new Page(rows.subList(0, limit), cursor);
     }
 
     private static ResponseStatusException missing() {

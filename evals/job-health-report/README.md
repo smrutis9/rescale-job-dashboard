@@ -1,5 +1,47 @@
 # Job health report evaluations
 
+[Observed reports and MCP call traces](results.md) cover all six requests.
+The expected examples below use fixed dates. The live loader recreates the
+same counts and paths relative to the database clock, with generated IDs.
+Use the returned IDs and timestamps when grading.
+
+## Reproduce the data
+
+Start from the repository root. Stop any stack using ports 3000, 8080 and
+8081 first. Keep the exported project name in this shell for the entire run.
+Use a new disposable project. Skip `make seed` here.
+
+```bash
+export COMPOSE_PROJECT_NAME=rescale-health-eval
+make up
+docker compose logs backend
+# Wait for Started JobsApplication, then choose a case from 1 through 6.
+docker compose exec -T db psql -U jobs -v scenario=1 < evals/job-health-report/fixture.sql
+```
+
+Run the quoted request below before loading the next case. The loader
+replaces only evaluation rows and refuses a database containing any other
+jobs. Reload before scoring if a rolling window has elapsed. Case 6 creates
+two million jobs and 5.6 million events. Allow several GB of free storage
+and several minutes. Run it last. When finished remove only the disposable
+project and its data, then restart your original stack if needed.
+
+```bash
+docker compose -p rescale-health-eval down -v
+unset COMPOSE_PROJECT_NAME
+```
+
+For an SDK spot check during a case, install the optional dependencies
+with `npm --prefix e2e ci --ignore-scripts` and run, for example,
+
+```bash
+node evals/job-health-report/read.mjs get_job_summary '{"hours":24}'
+node evals/job-health-report/read.mjs list_jobs '{"status":"FAILED","sort":"desc","limit":5}'
+```
+
+The helper uses the same localhost endpoint and bearer as the browser
+integration tests. It performs a single read and supplies no report logic.
+
 ## Run and score
 
 Run `make test` at the repository root. The Java SDK test

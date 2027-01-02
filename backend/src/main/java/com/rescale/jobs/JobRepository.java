@@ -2,6 +2,7 @@ package com.rescale.jobs;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -48,22 +49,40 @@ public class JobRepository {
         return jdbc.sql(CURRENT + " WHERE j.id = ?").param(id).query(JobRepository::map).optional();
     }
 
-    public List<JobView> list(Long after, boolean ascending, StatusType status, String search, int limit) {
+    public List<JobView> list(JobService.ListQuery query, int limit) {
         String sql = CURRENT + " WHERE true";
         var params = new java.util.HashMap<String, Object>();
-        if (after != null) {
-            sql += ascending ? " AND j.id > :after" : " AND j.id < :after";
-            params.put("after", after);
+        JobOrder order = query.order();
+        String direction = query.ascending() ? " ASC" : " DESC";
+        if (query.after() != null) {
+            String comparison = query.ascending() ? " > " : " < ";
+            params.put("after", query.after().id());
+            if (order == JobOrder.ID) {
+                sql += " AND j.id" + comparison + ":after";
+            } else {
+                String key = order == JobOrder.NAME ? "lower(:key)" : ":key";
+                sql += " AND (" + order.column + ", j.id)" + comparison + "(" + key + ", :after)";
+                params.put("key", query.after().value());
+            }
         }
-        if (status != null) {
+        if (query.createdFrom() != null) {
+            sql += " AND j.created_at >= :fromDate";
+            params.put("fromDate", query.createdFrom().atOffset(ZoneOffset.UTC));
+        }
+        if (query.createdBefore() != null) {
+            sql += " AND j.created_at < :beforeDate";
+            params.put("beforeDate", query.createdBefore().atOffset(ZoneOffset.UTC));
+        }
+        if (query.status() != null) {
             sql += " AND latest.status_type = :status";
-            params.put("status", status.name());
+            params.put("status", query.status().name());
         }
-        if (!search.isEmpty()) {
+        if (!query.search().isEmpty()) {
             sql += " AND strpos(lower(j.name), lower(:search)) > 0";
-            params.put("search", search);
+            params.put("search", query.search());
         }
-        sql += ascending ? " ORDER BY j.id ASC" : " ORDER BY j.id DESC";
+        sql += " ORDER BY " + order.column + direction;
+        if (order != JobOrder.ID) sql += ", j.id" + direction;
         return jdbc.sql(sql + " LIMIT :limit").params(params).param("limit", limit)
                 .query(JobRepository::map).list();
     }

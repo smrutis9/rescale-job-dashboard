@@ -7,9 +7,10 @@ export interface Job {
   updatedAt: string;
   status: Status;
 }
+export type Cursor = number | string;
 export interface Page {
   items: Job[];
-  nextCursor: number | null;
+  nextCursor: Cursor | null;
 }
 export interface Event {
   id: number;
@@ -20,6 +21,9 @@ export interface Filters {
   search: string;
   status: Status | "";
   sort: "asc" | "desc";
+  sortBy: "id" | "name" | "createdAt" | "status";
+  from: string;
+  through: string;
 }
 
 export class ApiError extends Error {
@@ -59,9 +63,21 @@ async function request<T>(
   return response.json();
 }
 
+// Local midnight matches the dashboard timestamps. Advance by a calendar
+// day rather than 24 hours across daylight-saving changes.
+function midnight(day: string, next = false) {
+  const date = new Date(day + "T00:00:00");
+  if (next) date.setDate(date.getDate() + 1);
+  return date.toISOString();
+}
+
 export const api = {
-  list(filters: Filters, after: number | undefined, signal: AbortSignal) {
+  list(filters: Filters, after: Cursor | undefined, signal: AbortSignal) {
     const params = new URLSearchParams({ limit: "10", sort: filters.sort });
+    params.set("sortBy", filters.sortBy);
+    if (filters.from) params.set("createdFrom", midnight(filters.from));
+    if (filters.through)
+      params.set("createdBefore", midnight(filters.through, true));
     if (filters.search) params.set("search", filters.search);
     if (filters.status) params.set("status", filters.status);
     if (after) params.set("after", String(after));

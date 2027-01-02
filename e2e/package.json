@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node dashboard.mjs",
+    "test": "node dashboard.mjs && node filters.mjs",
     "report": "node evidence.mjs"
   },
   "dependencies": {

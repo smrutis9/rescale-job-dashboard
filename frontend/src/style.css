@@ -421,3 +421,39 @@ li {
     padding: 12px;
   }
 }
+
+.dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 0 20px 18px;
+  font-size: 13px;
+  color: #425573;
+}
+.dates label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dates input,
+.dates button {
+  height: 36px;
+}
+@media (max-width: 600px) {
+  .dates {
+    padding: 0 14px 14px;
+    gap: 8px;
+  }
+  .dates label {
+    display: grid;
+    flex: 1;
+    gap: 4px;
+    min-width: 130px;
+  }
+  .dates input {
+    width: 100%;
+    min-width: 0;
+    padding: 0 4px;
+  }
+}
